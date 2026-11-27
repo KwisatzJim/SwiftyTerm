@@ -33,6 +33,7 @@ final class TerminalPaneView: NSView {
         addSubview(gutter)
         addSubview(terminal)
         addSubview(footer)
+        registerForDraggedTypes([.fileURL])
         refreshColors()
         needsLayout = true
     }
@@ -42,6 +43,59 @@ final class TerminalPaneView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         if newSize != frame.size { needsLayout = true }
         super.setFrameSize(newSize)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard sender.draggingSourceOperationMask.contains(.copy),
+              terminal.terminalInputStateSnapshot()?.isAlternateBuffer == false,
+              terminal.canInsertAtShellPrompt(), droppedPaths(from: sender) != nil else { return [] }
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let paths = droppedPaths(from: sender), let state = terminal.terminalInputStateSnapshot(),
+              !state.isAlternateBuffer,
+              terminal.insertAtShellPrompt(paths, bracketed: state.bracketedPasteMode) else { return false }
+        window?.makeFirstResponder(terminal)
+        return true
+    }
+
+    private func droppedPaths(from sender: any NSDraggingInfo) -> String? {
+        let pasteboard = sender.draggingPasteboard
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
+            return nil
+        }
+        return Self.shellPaths(urls)
+    }
+
+    static func shellPaths(_ urls: [URL]) -> String? {
+        guard !urls.isEmpty else { return nil }
+        var paths: [String] = []
+        let unquoted = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/._-")
+        for url in urls {
+            let path = url.path
+            guard url.isFileURL, path.hasPrefix("/"),
+                  !path.unicodeScalars.contains(where: {
+                      $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
+                  }) else { return nil }
+            if path.unicodeScalars.allSatisfy(unquoted.contains) {
+                paths.append(path)
+            } else {
+                let literal = path.unicodeScalars.map { scalar in
+                    switch scalar {
+                    case "'": "'\\''"
+                    case "\\": "'\\\\'"
+                    default: String(scalar)
+                    }
+                }.joined()
+                paths.append("'" + literal + "'")
+            }
+        }
+        return paths.joined(separator: " ")
     }
 
     override func layout() {

@@ -42,6 +42,10 @@ Save a profile under **Profiles → Save Profile…** to reuse a shell, starting
 
 Arrange tabs and split panes, then choose **Workspaces → Save Current Layout…**. Opening a saved workspace adds its tabs and starts new shells in the saved directories. Choose **Workspaces → Open on Startup** to restore that layout at launch, or select **Regular Tab** to use the default profile.
 
+## File and folder paths
+
+At a local shell prompt, type `scp` followed by a space, then drag a file or folder from Finder onto the pane. SwiftyTerm inserts the full path at the cursor. You can drop several items at once, and paths with spaces or shell punctuation are quoted automatically. Finish the command and press Return when you’re ready to run it.
+
 ## Snippets and passwords
 
 Choose **Snippets → Save Snippet…** to save a command. Use a placeholder such as `{{directory}}` for a value you want to fill in later. The Snippets menu, searchable sidebar, and command palette all use the same saved snippets. Placeholder values update the command preview as you type. Choose **Copy Command** to copy the preview or **Insert at Prompt** to review it in the shell before pressing Return.

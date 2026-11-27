@@ -127,13 +127,17 @@ final class ShellPane: LocalProcessTerminalView {
         selectedCommandRow = nil
     }
 
-    func pasteSnippet(_ text: String, bracketed: Bool) -> Bool {
+    func canInsertAtShellPrompt() -> Bool {
         let shell = process.shellPid
         guard shell > 0, case let .success(descriptor?) = process.duplicatePrimaryDescriptor() else {
             return false
         }
         defer { close(descriptor) }
-        guard tcgetpgrp(descriptor) == shell, process.shellPid == shell else { return false }
+        return tcgetpgrp(descriptor) == shell && process.shellPid == shell
+    }
+
+    func insertAtShellPrompt(_ text: String, bracketed: Bool) -> Bool {
+        guard canInsertAtShellPrompt() else { return false }
         scrollTo(row: Int.max)
         resetCommandSelection()
         if bracketed {

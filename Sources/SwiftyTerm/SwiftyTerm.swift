@@ -829,7 +829,7 @@ extension SwiftyTerm {
             return
         }
         _ = window.makeFirstResponder(pane)
-        if !pane.pasteSnippet(command, bracketed: state.bracketedPasteMode) {
+        if !pane.insertAtShellPrompt(command, bracketed: state.bracketedPasteMode) {
             showMessage("Couldn’t insert snippet", detail: "Wait for the shell prompt to return before inserting a snippet.")
         }
     }
