@@ -52,6 +52,12 @@ Use **Window → Password Manager** to add, replace, or remove saved passwords. 
 
 In **SwiftyTerm → Settings…**, turn Fish and Zsh integration **On**, then open a new Fish or Zsh pane. Integration adds green and red gutter markers for successful and failed commands. Use ⌘↑ and ⌘↓ to navigate, then **Terminal → Copy Command Output** to copy the selected command’s output. SwiftyTerm loads its hooks for the shells it starts and leaves your shell startup files intact.
 
+## Sync with iCloud Drive
+
+On each Mac, sign in to the same Apple Account and enable iCloud Drive. In **SwiftyTerm → iCloud Sync…**, choose the same private folder inside iCloud Drive on each Mac. SwiftyTerm syncs saved profiles, snippets, workspaces, the startup workspace, application settings, keyboard shortcuts, and sidebar visibility.
+
+When a Mac first joins, the shared version takes precedence for existing settings or items with the same name. Local items with unique names are added. Settings remain available offline and sync when iCloud Drive catches up. The **iCloud Sync…** menu shows the last check and offers **Sync Now** or **Turn Off…**. Passwords remain in macOS Keychain. Home-relative paths adapt to each Mac, while other paths and custom fonts must be available on the Mac that uses them.
+
 ## Project layout
 
 - [`Sources/SwiftyTerm`](Sources/SwiftyTerm) contains the AppKit interface, terminal layouts, settings, and Keychain integration.

@@ -66,6 +66,13 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let storageKey = "SavedItems.v1"
     private let appearanceKey = "TerminalAppearance.v1"
     private let shortcutsKey = "KeyboardShortcuts.v1"
+    private let settingsSyncKey = "iCloudSettingsSync.v1"
+    private let settingsSync = SettingsSync()
+    private var syncState: LocalSettingsSyncState?
+    private var syncFolder: URL?
+    private var syncStatus = ""
+    private var syncRun: Task<Void, Never>?
+    private var syncPoll: Task<Void, Never>?
     private let snippetsSidebarKey = "SnippetsSidebarVisible"
     private var snippetsSidebarVisible = false
     private weak var sidebarMenuItem: NSMenuItem?
@@ -91,6 +98,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         let appMenu = addMenu("SwiftyTerm", to: menu)
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: "iCloud Sync…", action: #selector(showSettingsSync), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Keyboard Shortcuts…", action: #selector(showShortcuts), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit SwiftyTerm", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -180,6 +188,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
         applyShortcuts(overrides)
         app.activate()
         openStartupWindows()
+        restoreSettingsSync()
         if !quickHotKey.register(action: { [weak self] in self?.toggleQuickTerminal() }) {
             showMessage("Quick Terminal shortcut unavailable", detail: "You can open Quick Terminal from the Terminal menu.")
         }
@@ -370,12 +379,17 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        syncPoll?.cancel()
         quickHotKey.unregister()
         quickWindow?.stopShells()
         for window in windows {
             window.stopShells()
         }
         ShellLaunch.cleanUp()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        requestSettingsSync()
     }
 }
 
@@ -421,6 +435,7 @@ extension SwiftyTerm {
             appearance = updated
             for window in windows { window.applyAppearance(updated) }
             quickWindow?.applyAppearance(updated)
+            recordSettingsChange()
         } catch {
             showMessage("Couldn’t save appearance", detail: error.localizedDescription)
         }
@@ -448,6 +463,7 @@ extension SwiftyTerm {
         }
         defaults.set(updated, forKey: shortcutsKey)
         applyShortcuts(updated)
+        recordSettingsChange()
     }
 
     private func applyShortcuts(_ overrides: [String: String]) {
@@ -554,6 +570,7 @@ extension SwiftyTerm {
             defaults.set(data, forKey: storageKey)
             saved = items
             updateSavedMenus()
+            recordSettingsChange()
         } catch {
             showMessage("Couldn’t save changes", detail: error.localizedDescription)
         }
@@ -620,6 +637,7 @@ extension SwiftyTerm {
         defaults.set(snippetsSidebarVisible, forKey: snippetsSidebarKey)
         sidebarMenuItem?.state = snippetsSidebarVisible ? .on : .off
         for window in windows { updateSidebar(in: window) }
+        recordSettingsChange()
         if !snippetsSidebarVisible, let window = NSApp.keyWindow as? TerminalWindow,
            let pane = window.activePane {
             _ = window.makeFirstResponder(pane)
@@ -896,5 +914,214 @@ extension SwiftyTerm {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         if isNew { window.startShells() }
+    }
+}
+
+extension SwiftyTerm {
+    private var syncHome: URL { FileManager.default.homeDirectoryForCurrentUser }
+
+    private var iCloudDrive: URL {
+        syncHome.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    }
+
+    private func isSyncFolderInICloudDrive(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath().path
+        let root = iCloudDrive.resolvingSymlinksInPath().path
+        return path.hasPrefix(root + "/")
+    }
+
+    private var currentSyncConfiguration: SettingsSyncConfiguration {
+        SettingsSyncConfiguration(
+            saved: saved, appearance: appearance,
+            shortcuts: defaults.dictionary(forKey: shortcutsKey) as? [String: String] ?? [:],
+            sidebarVisible: snippetsSidebarVisible
+        )
+    }
+
+    @objc private func showSettingsSync() {
+        if savedItemsLoadFailed {
+            showMessage("iCloud Sync is unavailable", detail: "SwiftyTerm couldn’t load the saved items on this Mac.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "iCloud Sync"
+        if syncState == nil {
+            alert.informativeText = "Choose a private iCloud Drive folder and select that same folder on each Mac. Existing shared settings take precedence when you first connect. Unique profiles, snippets, and workspaces are added to the shared folder. Passwords stay in Keychain."
+            alert.addButton(withTitle: "Choose Folder…")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn { chooseSyncFolder() }
+        } else {
+            let folder = syncFolder.map { "iCloud Drive folder: \($0.lastPathComponent)\n\n" } ?? ""
+            alert.informativeText = folder + syncStatus
+            alert.addButton(withTitle: "Sync Now")
+            alert.addButton(withTitle: "Done")
+            alert.addButton(withTitle: "Turn Off…")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: requestSettingsSync()
+            case .alertThirdButtonReturn: turnOffSettingsSync()
+            default: break
+            }
+        }
+    }
+
+    private func chooseSyncFolder() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a private SwiftyTerm settings folder in iCloud Drive."
+        panel.prompt = "Use Folder"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        if FileManager.default.fileExists(atPath: iCloudDrive.path) { panel.directoryURL = iCloudDrive }
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        guard isSyncFolderInICloudDrive(folder) else {
+            showMessage("Choose a folder in iCloud Drive", detail: "Create or select a dedicated folder inside iCloud Drive, then choose that same folder on your other Macs.")
+            return
+        }
+        do {
+            let bookmark = try folder.bookmarkData(options: .minimalBookmark)
+            let records = try currentSyncConfiguration.records(home: syncHome.path)
+            let state = LocalSettingsSyncState(folderBookmark: bookmark, device: UUID(), observed: records)
+            try storeSyncState(state)
+            syncFolder = folder
+            startSettingsSync()
+        } catch {
+            showMessage("Couldn’t enable iCloud Sync", detail: error.localizedDescription)
+        }
+    }
+
+    private func turnOffSettingsSync() {
+        let alert = NSAlert()
+        alert.messageText = "Turn off iCloud Sync on this Mac?"
+        alert.informativeText = "Your current settings stay on this Mac. Settings in the shared folder remain available to other Macs."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Turn Off")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        syncPoll?.cancel()
+        syncPoll = nil
+        syncRun?.cancel()
+        syncRun = nil
+        syncFolder = nil
+        syncState = nil
+        syncStatus = ""
+        defaults.removeObject(forKey: settingsSyncKey)
+    }
+
+    private func restoreSettingsSync() {
+        guard !savedItemsLoadFailed, let data = defaults.data(forKey: settingsSyncKey) else { return }
+        do {
+            var state = try JSONDecoder().decode(LocalSettingsSyncState.self, from: data)
+            syncState = state
+            var stale = false
+            let folder = try URL(resolvingBookmarkData: state.folderBookmark, options: [.withoutUI], bookmarkDataIsStale: &stale)
+            guard isSyncFolderInICloudDrive(folder) else {
+                syncStatus = "The selected folder is unavailable in iCloud Drive. Turn off sync, then choose the folder again."
+                return
+            }
+            if stale {
+                state.folderBookmark = try folder.bookmarkData(options: .minimalBookmark)
+            }
+            state.record(try currentSyncConfiguration.records(home: syncHome.path))
+            try storeSyncState(state)
+            syncFolder = folder
+            startSettingsSync()
+        } catch {
+            syncStatus = error.localizedDescription
+        }
+    }
+
+    private func storeSyncState(_ state: LocalSettingsSyncState) throws {
+        let data = try JSONEncoder().encode(state)
+        defaults.set(data, forKey: settingsSyncKey)
+        syncState = state
+    }
+
+    private func startSettingsSync() {
+        syncStatus = "Waiting for iCloud Drive…"
+        syncPoll?.cancel()
+        syncPoll = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.requestSettingsSync()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    private func recordSettingsChange() {
+        guard var state = syncState else { return }
+        do {
+            state.record(try currentSyncConfiguration.records(home: syncHome.path))
+            try storeSyncState(state)
+            requestSettingsSync()
+        } catch {
+            syncStatus = error.localizedDescription
+        }
+    }
+
+    private func requestSettingsSync() {
+        // Saved-item dialogs hold indexes while open. Defer updates until the
+        // dialog finishes so a cloud change cannot retarget the user's edit.
+        guard syncRun == nil, !savedItemsLoadFailed, let state = syncState, let folder = syncFolder,
+              NSApp.modalWindow == nil, RunLoop.main.currentMode != .eventTracking else { return }
+        let outgoing = state.pending
+        let seed = state.needsSeed ? state.observed : nil
+        let sync = settingsSync
+        syncRun = Task { [weak self] in
+            let result: Result<[String: SettingsSyncEntry], Error>
+            do {
+                result = .success(try await sync.reconcile(
+                    in: folder, device: state.device, seed: seed, changes: outgoing, known: state.known
+                ))
+            } catch {
+                result = .failure(error)
+            }
+            guard let self, var current = self.syncState, current.device == state.device, !Task.isCancelled else { return }
+            self.syncRun = nil
+            guard NSApp.modalWindow == nil, RunLoop.main.currentMode != .eventTracking else { return }
+            do {
+                let received = try result.get()
+                var records = current.observed
+                for (key, change) in outgoing where current.pending[key] == change {
+                    current.pending.removeValue(forKey: key)
+                }
+                for (key, entry) in received where current.pending[key] == nil && SettingsSyncConfiguration.supportsRecord(key) {
+                    records[key] = entry.change.data
+                }
+                if records != current.observed {
+                    let updated = try SettingsSyncConfiguration(records: records, home: self.syncHome.path)
+                    try self.applySyncedSettings(updated)
+                }
+                current.observed = records
+                current.known = received
+                current.needsSeed = false
+                try self.storeSyncState(current)
+                self.syncStatus = "Last checked \(Date().formatted(date: .abbreviated, time: .shortened))."
+                if !current.pending.isEmpty { self.requestSettingsSync() }
+            } catch {
+                self.syncStatus = error.localizedDescription
+            }
+        }
+    }
+
+    private func applySyncedSettings(_ configuration: SettingsSyncConfiguration) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let savedData = try encoder.encode(configuration.saved)
+        let appearanceData = try encoder.encode(configuration.appearance)
+        let appearanceChanged = try encoder.encode(appearance) != appearanceData
+
+        saved = configuration.saved
+        appearance = configuration.appearance
+        snippetsSidebarVisible = configuration.sidebarVisible
+        defaults.set(savedData, forKey: storageKey)
+        defaults.set(appearanceData, forKey: appearanceKey)
+        defaults.set(configuration.shortcuts, forKey: shortcutsKey)
+        defaults.set(snippetsSidebarVisible, forKey: snippetsSidebarKey)
+        applyShortcuts(configuration.shortcuts)
+        sidebarMenuItem?.state = snippetsSidebarVisible ? .on : .off
+        updateSavedMenus()
+        if appearanceChanged {
+            for window in windows { window.applyAppearance(appearance) }
+            quickWindow?.applyAppearance(appearance)
+        }
     }
 }
