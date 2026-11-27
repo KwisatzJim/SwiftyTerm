@@ -1,0 +1,4 @@
+export ZDOTDIR="${SWIFTYTERM_USER_ZDOTDIR:-$HOME}"
+[[ -r "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"
+export SWIFTYTERM_USER_ZDOTDIR="${ZDOTDIR:-$HOME}"
+export ZDOTDIR="$SWIFTYTERM_HOOKS"
