@@ -1,0 +1,60 @@
+# SwiftyTerm
+
+SwiftyTerm is a native macOS terminal emulator written in Swift and AppKit. Inspired by RustyTerm, it uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) to run local shells and render terminal output. It supports tabs, split panes, scrollback search, saved profiles and workspaces, reusable command snippets, and a Keychain-backed password manager.
+
+## Build and run
+
+SwiftyTerm targets macOS 14 or later. Building from source requires Apple developer tools with Swift 6.2 or later, as required by the pinned SwiftTerm dependency.
+
+Run these commands from the project directory to build and open the app:
+
+```sh
+./scripts/build-app.sh
+open dist/SwiftyTerm.app
+```
+
+The script builds a release executable, packages the icon and shell integration scripts, and signs the app locally. To run a development build directly, use `swift run`.
+
+## Default shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Open a tab | ⌘T |
+| Switch to tab 1–9 | ⌘1–⌘9 |
+| Cycle through tabs | ⌘[ / ⌘] |
+| Split right or down | ⌘D / ⌘⇧D |
+| Focus the previous or next pane | ⌘⌥← / ⌘⌥→ |
+| Close the active pane or the whole tab | ⌘W / ⌘⇧W |
+| Find in scrollback | ⌘F, then Return or ⇧Return |
+| Clear scrollback | ⌘K |
+| Zoom text in the active pane | ⌘= / ⌘− / ⌘0 to reset |
+| Open the command palette | ⌘⇧P |
+| Toggle the Snippets sidebar | ⌘⇧B |
+| Open Settings | ⌘, |
+| Toggle Quick Terminal while SwiftyTerm is running | Control–Option–backtick (``` ` ```) |
+| Jump to the previous or next command with shell integration enabled | ⌘↑ / ⌘↓ |
+
+Use **SwiftyTerm → Keyboard Shortcuts…** to change supported shortcuts. Quick Terminal is also available under **Terminal → Quick Terminal**.
+
+## Profiles and workspaces
+
+Save a profile under **Profiles → Save Profile…** to reuse a shell, starting directory, font, and colors. Open the profile from the same menu, choose **Default for New Tabs**, or use **Apply Appearance** to restyle the active pane.
+
+Arrange tabs and split panes, then choose **Workspaces → Save Current Layout…**. Opening a saved workspace adds its tabs and starts new shells in the saved directories. Choose **Workspaces → Open on Startup** to restore that layout at launch, or select **Regular Tab** to use the default profile.
+
+## Snippets and passwords
+
+Choose **Snippets → Save Snippet…** to save a command. Use a placeholder such as `{{directory}}` for a value you want to fill in later. The Snippets menu, searchable sidebar, and command palette all use the same saved snippets. Placeholder values update the command preview as you type. Choose **Copy Command** to copy the preview or **Insert at Prompt** to review it in the shell before pressing Return.
+
+Use **Window → Password Manager** to add, replace, or remove saved passwords. Passwords are stored in macOS Keychain. When the selected pane is waiting at a password prompt with echo disabled, select an entry and confirm **Type Password**. SwiftyTerm sends the password directly to the pane and leaves submission to you.
+
+## Shell integration
+
+In **SwiftyTerm → Settings…**, turn Fish and Zsh integration **On**, then open a new Fish or Zsh pane. Integration adds green and red gutter markers for successful and failed commands. Use ⌘↑ and ⌘↓ to navigate, then **Terminal → Copy Command Output** to copy the selected command’s output. SwiftyTerm loads its hooks for the shells it starts and leaves your shell startup files intact.
+
+## Project layout
+
+- [`Sources/SwiftyTerm`](Sources/SwiftyTerm) contains the AppKit interface, terminal layouts, settings, and Keychain integration.
+- [`ShellIntegration`](Sources/SwiftyTerm/ShellIntegration) contains the bundled Fish and Zsh hooks.
+- [`scripts/build-app.sh`](scripts/build-app.sh) packages the app into `dist/SwiftyTerm.app`.
+- [`Package.resolved`](Package.resolved) pins the dependency versions used by the release build.
