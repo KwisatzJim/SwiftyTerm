@@ -1,6 +1,6 @@
 # SwiftyTerm
 
-SwiftyTerm is a native macOS terminal emulator written in Swift and AppKit. Inspired by RustyTerm, it uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) to run local shells and render terminal output. It supports tabs, split panes, scrollback search, saved profiles and workspaces, reusable command snippets, and a Keychain-backed password manager.
+SwiftyTerm is a native macOS terminal emulator written in Swift and AppKit. It uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) to run local shells and render terminal output. It supports tabs, split panes, scrollback search, saved profiles and workspaces, reusable command snippets, and a Keychain-backed password manager.
 
 ## Build and run
 
