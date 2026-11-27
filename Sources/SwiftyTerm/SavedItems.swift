@@ -40,6 +40,7 @@ struct TerminalAppearance: Codable {
     var background: String?
     var scrollback: Int?
     var shellIntegration: Bool?
+    var fontName: String?
 
     var historyLimit: Int { scrollback ?? 20_000 }
     var integratesShell: Bool { shellIntegration ?? false }
@@ -53,6 +54,20 @@ struct TerminalAppearance: Codable {
               let face = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else { return nil }
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         return NSFont(name: face, size: size)
+    }
+
+    @MainActor
+    static func installedMonospaceFaces() -> [String] {
+        let faces = NSFontManager.shared.availableFonts.compactMap { name -> String? in
+            guard let font = NSFont(name: name, size: 13), font.isFixedPitch else { return nil }
+            return font.displayName ?? font.fontName
+        }
+        return Set(faces).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    static func savedFontName(_ name: String) -> String? {
+        guard let font = profileFont(name, size: 13), font.isFixedPitch else { return nil }
+        return (name as NSString).expandingTildeInPath.hasPrefix("/") ? name : font.fontName
     }
 
     static func color(_ hex: String?) -> NSColor? {
@@ -197,7 +212,7 @@ private final class FormControls: NSObject, NSTextFieldDelegate {
 @MainActor
 func askForFields(
     _ title: String, fields: [(String, String)], confirm: String = "Save",
-    colorRows: Set<Int> = [], preview: (([String]) -> String)? = nil
+    colorRows: Set<Int> = [], fontRow: Int? = nil, preview: (([String]) -> String)? = nil
 ) -> [String]? {
     let alert = NSAlert()
     alert.messageText = title
@@ -219,7 +234,20 @@ func askForFields(
         let top = formHeight - CGFloat(index) * (rowHeight + rowGap)
         let label = NSTextField(labelWithString: title)
         label.frame = NSRect(x: 0, y: top - labelHeight, width: width, height: labelHeight)
-        let input = NSTextField(string: value)
+        let input: NSTextField
+        if index == fontRow {
+            let picker = NSComboBox()
+            picker.addItems(withObjectValues: TerminalAppearance.installedMonospaceFaces())
+            picker.completes = true
+            picker.numberOfVisibleItems = 12
+            picker.placeholderString = "Choose a font or enter a font file path"
+            picker.stringValue = value.isEmpty || (value as NSString).expandingTildeInPath.hasPrefix("/")
+                ? value
+                : TerminalAppearance.profileFont(value, size: 13)?.displayName ?? value
+            input = picker
+        } else {
+            input = NSTextField(string: value)
+        }
         input.usesSingleLineMode = true
         input.tag = index
         input.delegate = controls

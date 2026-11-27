@@ -73,6 +73,7 @@ final class ShellPane: LocalProcessTerminalView {
     private func updateFont() {
         let size = min(max((profile.fontSize ?? terminalAppearance.fontSize) + zoom, 8), 72)
         font = profile.fontName.flatMap { TerminalAppearance.profileFont($0, size: size) }
+            ?? terminalAppearance.fontName.flatMap { TerminalAppearance.profileFont($0, size: size) }
             ?? .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 

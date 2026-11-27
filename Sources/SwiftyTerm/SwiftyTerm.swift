@@ -396,10 +396,17 @@ extension SwiftyTerm {
             ("Background color (hex, blank uses macOS)", appearance.background ?? ""),
             ("Scrollback lines (100–100,000)", String(appearance.historyLimit)),
             ("Fish and Zsh integration in new panes (On or Off)", appearance.integratesShell ? "On" : "Off"),
-        ], colorRows: [1, 2]) else { return }
+            ("Default font (blank uses macOS)", appearance.fontName ?? ""),
+        ], colorRows: [1, 2], fontRow: 5) else { return }
         let foreground = optionalColor(fields[1])
         let background = optionalColor(fields[2])
         let integration = fields[4].trimmingCharacters(in: .whitespaces).lowercased()
+        let requestedFont = optionalColor(fields[5])
+        let fontName = requestedFont.flatMap(TerminalAppearance.savedFontName)
+        guard requestedFont == nil || fontName != nil else {
+            showMessage("Font unavailable", detail: "Choose an installed monospace font or enter the path to a local monospace font file.")
+            return
+        }
         guard let size = Double(fields[0].trimmingCharacters(in: .whitespaces)),
               (8...72).contains(size), validColor(foreground), validColor(background),
               let lines = Int(fields[3].trimmingCharacters(in: .whitespaces)),
@@ -408,7 +415,7 @@ extension SwiftyTerm {
             return
         }
         let updated = TerminalAppearance(fontSize: size, foreground: foreground, background: background,
-                                         scrollback: lines, shellIntegration: integration == "on")
+                                         scrollback: lines, shellIntegration: integration == "on", fontName: fontName)
         do {
             defaults.set(try JSONEncoder().encode(updated), forKey: appearanceKey)
             appearance = updated
@@ -695,8 +702,8 @@ extension SwiftyTerm {
             ("Font size (blank uses Settings)", profile.fontSize.map { String($0) } ?? ""),
             ("Text color (hex, optional)", profile.foreground ?? ""),
             ("Background color (hex, optional)", profile.background ?? ""),
-            ("Monospace font (name or font file, optional)", profile.fontName ?? ""),
-        ], colorRows: [4, 5]) else { return }
+            ("Monospace font (blank uses Settings)", profile.fontName ?? ""),
+        ], colorRows: [4, 5], fontRow: 6) else { return }
         let name = fields[0].trimmingCharacters(in: .whitespacesAndNewlines)
         let shell = (fields[1] as NSString).expandingTildeInPath
         let directory = (fields[2] as NSString).expandingTildeInPath
@@ -704,7 +711,8 @@ extension SwiftyTerm {
         let size = Double(sizeText)
         let foreground = optionalColor(fields[4])
         let background = optionalColor(fields[5])
-        let fontName = optionalColor(fields[6])
+        let requestedFont = optionalColor(fields[6])
+        let fontName = requestedFont.flatMap(TerminalAppearance.savedFontName)
         var isDirectory: ObjCBool = false
         guard !name.isEmpty,
               shell.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: shell),
@@ -712,7 +720,7 @@ extension SwiftyTerm {
               isDirectory.boolValue,
               sizeText.isEmpty || size.map({ (8...72).contains($0) }) == true,
               validColor(foreground), validColor(background),
-              fontName == nil || fontName.flatMap({ TerminalAppearance.profileFont($0, size: 13) })?.isFixedPitch == true else {
+              requestedFont == nil || fontName != nil else {
             showMessage("Invalid profile", detail: "Check the shell path, directory, font size, and hex colors. The optional font must be a monospace font installed on your Mac or a local font file.")
             return
         }
