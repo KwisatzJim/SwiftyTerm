@@ -40,15 +40,21 @@ Use **SwiftyTerm → Keyboard Shortcuts…** to change supported shortcuts. Quic
 
 Save a profile under **Profiles → Save Profile…** to reuse a shell, starting directory, font, and colors. Open the profile from the same menu, choose **Default for New Tabs**, or use **Apply Appearance** to restyle the active pane.
 
+If the default profile’s starting directory is unavailable, an ordinary new tab or Quick Terminal starts in your home directory with the profile’s shell and appearance. SwiftyTerm uses the saved starting directory again when it becomes available.
+
 Arrange tabs and split panes, then choose **Workspaces → Save Current Layout…**. Opening a saved workspace adds its tabs and starts new shells in the saved directories. Choose **Workspaces → Open on Startup** to restore that layout at launch, or select **Regular Tab** to use the default profile.
 
 ## File and folder paths
 
 At a local shell prompt, type `scp` followed by a space, then drag a file or folder from Finder onto the pane. SwiftyTerm inserts the full path at the cursor. You can drop several items at once, and paths with spaces or shell punctuation are quoted automatically. Finish the command and press Return when you’re ready to run it.
 
+Drop at an unquoted argument position, such as after `scp `. If you already typed an opening quote, remove it before dropping the file.
+
 ## Snippets and passwords
 
 Choose **Snippets → Save Snippet…** to save a command. Use a placeholder such as `{{directory}}` for a value you want to fill in later. The Snippets menu, searchable sidebar, and command palette all use the same saved snippets. Placeholder values update the command preview as you type. Choose **Copy Command** to copy the preview or **Insert at Prompt** to review it in the shell before pressing Return.
+
+The command palette supports partial words and abbreviations such as `fs` for **Find in Scrollback**. Results that match the accents you type rank ahead of accent-insensitive matches.
 
 Use **Window → Password Manager** to add, replace, or remove saved passwords. Passwords are stored in macOS Keychain. When the selected pane is waiting at a password prompt with echo disabled, select an entry and confirm **Type Password**. SwiftyTerm sends the password directly to the pane and leaves submission to you.
 

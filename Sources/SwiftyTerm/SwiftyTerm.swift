@@ -330,7 +330,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
         layout: PaneLayout? = nil,
         title: String = "SwiftyTerm"
     ) -> TerminalWindow? {
-        let layout = layout ?? .shell(defaultProfile)
+        let layout = layout ?? .shell(defaultProfile.usingHomeIfDirectoryUnavailable)
         if let issue = layout.launchIssue {
             showMessage("Couldn’t open tab", detail: issue)
             return nil
@@ -890,7 +890,7 @@ extension SwiftyTerm {
         if let quickWindow {
             window = quickWindow
         } else {
-            let profile = defaultProfile
+            let profile = defaultProfile.usingHomeIfDirectoryUnavailable
             if let issue = profile.launchIssue {
                 showMessage("Couldn’t open Quick Terminal", detail: issue)
                 return

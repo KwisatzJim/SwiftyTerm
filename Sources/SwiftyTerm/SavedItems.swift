@@ -18,13 +18,25 @@ struct ShellProfile: Codable {
         )
     }
 
-    var launchIssue: String? {
+    private var canAccessStartingDirectory: Bool {
         let files = FileManager.default
         var isDirectory: ObjCBool = false
-        guard directory.hasPrefix("/"), files.fileExists(atPath: directory, isDirectory: &isDirectory),
-              isDirectory.boolValue, files.isExecutableFile(atPath: directory) else {
+        return directory.hasPrefix("/") && files.fileExists(atPath: directory, isDirectory: &isDirectory)
+            && isDirectory.boolValue && files.isExecutableFile(atPath: directory)
+    }
+
+    var usingHomeIfDirectoryUnavailable: Self {
+        guard !canAccessStartingDirectory else { return self }
+        var profile = self
+        profile.directory = FileManager.default.homeDirectoryForCurrentUser.path
+        return profile
+    }
+
+    var launchIssue: String? {
+        guard canAccessStartingDirectory else {
             return "The starting directory for “\(name)” is unavailable.\n\n\(directory)"
         }
+        let files = FileManager.default
         var shellIsDirectory: ObjCBool = false
         guard shell.hasPrefix("/"), files.fileExists(atPath: shell, isDirectory: &shellIsDirectory),
               !shellIsDirectory.boolValue, files.isExecutableFile(atPath: shell) else {

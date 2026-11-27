@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class CommandPalette: NSWindowController, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let commands: [String]
+    private let searchTitles: [String]
     private let onSelect: (Int) -> Void
     private let search = NSSearchField()
     private let results = NSTableView()
@@ -12,6 +13,7 @@ final class CommandPalette: NSWindowController, NSSearchFieldDelegate, NSTableVi
 
     init(commands: [String], onSelect: @escaping (Int) -> Void) {
         self.commands = commands
+        self.searchTitles = commands.map(Self.searchable)
         self.onSelect = onSelect
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 360),
@@ -88,10 +90,7 @@ final class CommandPalette: NSWindowController, NSSearchFieldDelegate, NSTableVi
     }
 
     private func updateResults() {
-        let query = search.stringValue.split(whereSeparator: \.isWhitespace)
-        matches = commands.indices.filter { index in
-            query.allSatisfy { commands[index].localizedCaseInsensitiveContains(String($0)) }
-        }
+        matches = Self.matchingIndices(in: searchTitles, originals: commands, query: search.stringValue)
         results.reloadData()
         if !matches.isEmpty {
             results.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
@@ -99,6 +98,51 @@ final class CommandPalette: NSWindowController, NSSearchFieldDelegate, NSTableVi
         }
         status.isHidden = !matches.isEmpty
         runButton.isEnabled = !matches.isEmpty
+    }
+
+    private nonisolated static func searchable(_ title: String) -> String {
+        title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
+
+    private nonisolated static func matchingIndices(in titles: [String], originals: [String], query: String) -> [Int] {
+        let terms = searchable(query).split(whereSeparator: \.isWhitespace)
+        guard !terms.isEmpty else { return Array(titles.indices) }
+        let phrase = terms.joined(separator: " ")
+        let literalTerms = query.split(whereSeparator: \.isWhitespace)
+
+        func result(_ index: Int, rank: Int) -> (index: Int, literalRank: Int, rank: Int) {
+            let literalMatch = literalTerms.allSatisfy { originals[index].localizedCaseInsensitiveContains($0) }
+            return (index, literalMatch ? 0 : 1, rank)
+        }
+
+        let ranked = titles.enumerated().compactMap { index, title -> (index: Int, literalRank: Int, rank: Int)? in
+            if title == phrase { return result(index, rank: 0) }
+            if title.hasPrefix(phrase) { return result(index, rank: 1) }
+
+            let words = title.split { !$0.isLetter && !$0.isNumber }
+            if terms.allSatisfy({ term in words.contains { $0.hasPrefix(term) } }) {
+                return result(index, rank: 2)
+            }
+            if terms.allSatisfy({ title.contains($0) }) { return result(index, rank: 3) }
+
+            let initials = String(words.compactMap(\.first))
+            // Allow abbreviations to skip connecting words, as in "fs" for "Find in Scrollback".
+            if terms.count == 1, phrase.count > 1,
+               initials.first == phrase.first, isSubsequence(phrase, of: initials) {
+                return result(index, rank: 4)
+            }
+            return nil
+        }
+
+        return ranked.sorted { ($0.literalRank, $0.rank, $0.index) < ($1.literalRank, $1.rank, $1.index) }.map(\.index)
+    }
+
+    private nonisolated static func isSubsequence(_ query: String, of candidate: String) -> Bool {
+        var remaining = query[...]
+        for character in candidate where character == remaining.first {
+            remaining = remaining.dropFirst()
+        }
+        return remaining.isEmpty
     }
 
     private func moveSelection(by offset: Int) {
