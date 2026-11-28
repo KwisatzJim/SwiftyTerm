@@ -19,6 +19,7 @@ The script builds a release executable, packages the icon and shell integration 
 
 | Action | Shortcut |
 | --- | --- |
+| Open a separate window | ⌘N |
 | Open a tab | ⌘T |
 | Switch to tab 1–9 | ⌘1–⌘9 |
 | Cycle through tabs | ⌘[ / ⌘] |
@@ -35,6 +36,8 @@ The script builds a release executable, packages the icon and shell integration 
 | Jump to the previous or next command with shell integration enabled | ⌘↑ / ⌘↓ |
 
 Use **SwiftyTerm → Keyboard Shortcuts…** to change supported shortcuts. Quick Terminal is also available under **Terminal → Quick Terminal**.
+
+Use **File → New Window** to open a separate window. It opens slightly offset from the current window and shifts inward near screen edges.
 
 ## Profiles and workspaces
 

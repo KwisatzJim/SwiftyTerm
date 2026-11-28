@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private enum Command: String, CaseIterable {
+        case newWindow = "New Window"
         case newTab = "New Tab"
         case closeTab = "Close Tab"
         case closePane = "Close Pane"
@@ -104,6 +105,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appMenu.addItem(withTitle: "Quit SwiftyTerm", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = addMenu("File", to: menu)
+        addCommand(.newWindow, key: "n", to: file)
         addCommand(.newTab, key: "t", to: file)
         addCommand(.closePane, key: "w", to: file)
         addCommand(.closeTab, key: "w", modifiers: [.command, .shift], to: file)
@@ -218,6 +220,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func run(_ command: Command, in window: TerminalWindow?) {
         switch command {
+        case .newWindow: openTab(near: mainWindow(preferred: window))
         case .newTab: openTab(after: window === quickWindow ? windows.last : window)
         case .closeTab: window?.performClose(nil)
         case .closePane: window?.closeActivePane()
@@ -328,11 +331,12 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func openTab(
         after activeWindow: TerminalWindow? = nil,
         layout: PaneLayout? = nil,
-        title: String = "SwiftyTerm"
+        title: String = "SwiftyTerm",
+        near referenceWindow: TerminalWindow? = nil
     ) -> TerminalWindow? {
         let layout = layout ?? .shell(defaultProfile.usingHomeIfDirectoryUnavailable)
         if let issue = layout.launchIssue {
-            showMessage("Couldn’t open tab", detail: issue)
+            showMessage(activeWindow == nil ? "Couldn’t open window" : "Couldn’t open tab", detail: issue)
             return nil
         }
         let frame = NSRect(x: 0, y: 0, width: 900, height: 560)
@@ -346,20 +350,39 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.updateTitle()
         window.applyAppearance(appearance)
         window.isReleasedWhenClosed = false
-        window.tabbingMode = .preferred
+        // Present standalone windows before enabling tabbing, even when
+        // macOS is configured to prefer tabs whenever possible.
+        window.tabbingMode = activeWindow == nil ? .disallowed : .preferred
         window.delegate = self
         window.load(layout, frame: frame)
         windows.append(window)
         updateSidebar(in: window)
         if let activeWindow {
             activeWindow.addTabbedWindow(window, ordered: .above)
+        } else if let referenceWindow, let screen = referenceWindow.screen {
+            let frame = Self.offsetWindowFrame(window.frame, from: referenceWindow.frame, inside: screen.visibleFrame)
+            window.setFrame(frame, display: false)
         } else {
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
+        window.tabbingMode = .preferred
         window.restoreDividers(from: layout)
         window.startShells()
         return window
+    }
+
+    private static func offsetWindowFrame(_ frame: NSRect, from reference: NSRect, inside visible: NSRect) -> NSRect {
+        let width = min(frame.width, visible.width)
+        let height = min(frame.height, visible.height)
+        let maxX = visible.maxX - width
+        let maxY = visible.maxY - height
+        let x = min(max(reference.minX, visible.minX), maxX)
+        let y = min(max(reference.maxY - height, visible.minY), maxY)
+        let offset: CGFloat = 32
+        let nextX = x + offset <= maxX ? x + offset : max(visible.minX, x - offset)
+        let nextY = y - offset >= visible.minY ? y - offset : min(maxY, y + offset)
+        return NSRect(x: nextX, y: nextY, width: width, height: height)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
