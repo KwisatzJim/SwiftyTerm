@@ -27,13 +27,25 @@ codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 
 destination=dist/SwiftyTerm.app
-if [ -e "$destination" ]; then
-    mv "$destination" "$staging/previous.app"
-fi
-if ! mv "$bundle" "$destination"; then
-    if [ -e "$staging/previous.app" ] && ! mv "$staging/previous.app" "$destination"; then
+previous="$staging/previous.app"
+# Keep the lock file so concurrent builds always lock the same file.
+if ! /usr/bin/lockf -k dist/.SwiftyTerm.lock /bin/sh -eu -c '
+    bundle=$1
+    destination=$2
+    previous=$3
+    if [ -e "$destination" ] || [ -L "$destination" ]; then
+        mv "$destination" "$previous"
+    fi
+    if ! mv "$bundle" "$destination"; then
+        if [ -e "$previous" ] || [ -L "$previous" ]; then
+            mv "$previous" "$destination"
+        fi
+        exit 1
+    fi
+' sh "$bundle" "$destination" "$previous"; then
+    if [ -e "$previous" ] || [ -L "$previous" ]; then
         trap - EXIT
-        printf 'The previous app is available at %s/previous.app\n' "$staging" >&2
+        printf 'The previous app is available at %s\n' "$previous" >&2
     fi
     exit 1
 fi

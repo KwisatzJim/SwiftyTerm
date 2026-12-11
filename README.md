@@ -43,6 +43,8 @@ Use **File → New Window** to open a separate window. It opens slightly offset 
 
 Save a profile under **Profiles → Save Profile…** to reuse a shell, starting directory, font, and colors. Open the profile from the same menu, choose **Default for New Tabs**, or use **Apply Appearance** to restyle the active pane.
 
+When saving a profile, choose an executable shell file and a starting directory your account can access.
+
 If the default profile’s starting directory is unavailable, an ordinary new tab or Quick Terminal starts in your home directory with the profile’s shell and appearance. SwiftyTerm uses the saved starting directory again when it becomes available.
 
 Arrange tabs and split panes, then choose **Workspaces → Save Current Layout…**. Opening a saved workspace adds its tabs and starts new shells in the saved directories. Choose **Workspaces → Open on Startup** to restore that layout at launch, or select **Regular Tab** to use the default profile.
@@ -59,6 +61,8 @@ Choose **Snippets → Save Snippet…** to save a command. Use a placeholder suc
 
 The command palette supports partial words and abbreviations such as `fs` for **Find in Scrollback**. Results that match the accents you type rank ahead of accent-insensitive matches.
 
+The Snippets sidebar is also available in Quick Terminal.
+
 Use **Window → Password Manager** to add, replace, or remove saved passwords. Passwords are stored in macOS Keychain. When the selected pane is waiting at a password prompt with echo disabled, select an entry and confirm **Type Password**. SwiftyTerm sends the password directly to the pane and leaves submission to you.
 
 ## Shell integration
@@ -70,6 +74,8 @@ In **SwiftyTerm → Settings…**, turn Fish and Zsh integration **On**, then op
 On each Mac, sign in to the same Apple Account and enable iCloud Drive. In **SwiftyTerm → iCloud Sync…**, choose the same private folder inside iCloud Drive on each Mac. SwiftyTerm syncs saved profiles, snippets, workspaces, the startup workspace, application settings, keyboard shortcuts, and sidebar visibility.
 
 When a Mac first joins, the shared version takes precedence for existing settings or items with the same name. Local items with unique names are added. Settings remain available offline and sync when iCloud Drive catches up. The **iCloud Sync…** menu shows the last check and offers **Sync Now** or **Turn Off…**. Passwords remain in macOS Keychain. Home-relative paths adapt to each Mac, while other paths and custom fonts must be available on the Mac that uses them.
+
+SwiftyTerm retries the sync folder if iCloud Drive is temporarily unavailable. If local terminal preferences are unreadable, sync pauses for that session to protect the shared settings.
 
 ## Project layout
 

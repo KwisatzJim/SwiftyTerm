@@ -35,18 +35,18 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private enum PaletteAction {
         case command(Command)
-        case profile(ShellProfile)
-        case appearance(ShellProfile)
-        case snippet(Snippet)
-        case workspace(Workspace)
+        case profile(String)
+        case appearance(String)
+        case snippet(String)
+        case workspace(String)
 
         var title: String {
             switch self {
             case let .command(command): command.rawValue
-            case let .profile(profile): "Open Profile · \(profile.name)"
-            case let .appearance(profile): "Apply Appearance · \(profile.name)"
-            case let .snippet(snippet): "Insert Snippet · \(snippet.name)"
-            case let .workspace(workspace): "Open Workspace · \(workspace.name)"
+            case let .profile(name): "Open Profile · \(name)"
+            case let .appearance(name): "Apply Appearance · \(name)"
+            case let .snippet(name): "Insert Snippet · \(name)"
+            case let .workspace(name): "Open Workspace · \(name)"
             }
         }
     }
@@ -59,6 +59,7 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let quickHotKey = GlobalHotKey()
     private var saved = SavedItems()
     private var savedItemsLoadFailed = false
+    private var preferencesLoadFailed = false
     private var appearance = TerminalAppearance()
     private let defaults = UserDefaults(suiteName: "SwiftyTerm") ?? .standard
     private let profilesMenu = NSMenu(title: "Profiles")
@@ -177,16 +178,29 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 showMessage("Couldn’t load saved items", detail: "The existing data was kept. Changes to profiles, snippets, and workspaces are disabled for this session.")
             }
         }
-        if let data = defaults.data(forKey: appearanceKey),
-           let settings = try? JSONDecoder().decode(TerminalAppearance.self, from: data) {
-            appearance = settings
+        if let stored = defaults.object(forKey: appearanceKey) {
+            if let data = stored as? Data, let settings = try? JSONDecoder().decode(TerminalAppearance.self, from: data) {
+                appearance = settings
+            } else {
+                preferencesLoadFailed = true
+            }
         }
-        snippetsSidebarVisible = defaults.bool(forKey: snippetsSidebarKey)
+        if let stored = defaults.object(forKey: snippetsSidebarKey) {
+            if let visible = stored as? Bool {
+                snippetsSidebarVisible = visible
+            } else {
+                preferencesLoadFailed = true
+            }
+        }
         sidebar.state = snippetsSidebarVisible ? .on : .off
         updateSavedMenus()
 
         app.mainMenu = menu
-        let overrides = defaults.dictionary(forKey: shortcutsKey) as? [String: String] ?? [:]
+        let storedShortcuts = defaults.object(forKey: shortcutsKey)
+        let overrides = storedShortcuts as? [String: String] ?? [:]
+        if storedShortcuts != nil, !(storedShortcuts is [String: String]) {
+            preferencesLoadFailed = true
+        }
         applyShortcuts(overrides)
         app.activate()
         openStartupWindows()
@@ -298,10 +312,10 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func showPalette() {
         guard palette == nil, let window = NSApp.keyWindow as? TerminalWindow else { return }
         let actions = Command.allCases.map(PaletteAction.command)
-            + saved.profiles.map(PaletteAction.profile)
-            + saved.profiles.map(PaletteAction.appearance)
-            + saved.snippets.map(PaletteAction.snippet)
-            + saved.workspaces.map(PaletteAction.workspace)
+            + saved.profiles.map { .profile($0.name) }
+            + saved.profiles.map { .appearance($0.name) }
+            + saved.snippets.map { .snippet($0.name) }
+            + saved.workspaces.map { .workspace($0.name) }
         let palette = CommandPalette(commands: actions.map(\.title)) { [weak self, weak window] index in
             guard let self, let window, let sheet = self.palette?.window else { return }
             window.endSheet(sheet, returnCode: NSApplication.ModalResponse(rawValue: index + 1))
@@ -320,10 +334,30 @@ final class SwiftyTerm: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func run(_ action: PaletteAction, in window: TerminalWindow) {
         switch action {
         case let .command(command): run(command, in: window)
-        case let .profile(profile): openProfile(profile, after: window)
-        case let .appearance(profile): window.applyProfileAppearance(profile)
-        case let .snippet(snippet): insertSnippet(snippet, in: window)
-        case let .workspace(workspace): openWorkspace(workspace, after: window)
+        case let .profile(name):
+            guard let profile = saved.profiles.first(where: { $0.name == name }) else {
+                NSSound.beep()
+                return
+            }
+            openProfile(profile, after: window)
+        case let .appearance(name):
+            guard let profile = saved.profiles.first(where: { $0.name == name }) else {
+                NSSound.beep()
+                return
+            }
+            window.applyProfileAppearance(profile)
+        case let .snippet(name):
+            guard let snippet = saved.snippets.first(where: { $0.name == name }) else {
+                NSSound.beep()
+                return
+            }
+            insertSnippet(snippet, in: window)
+        case let .workspace(name):
+            guard let workspace = saved.workspaces.first(where: { $0.name == name }) else {
+                NSSound.beep()
+                return
+            }
+            openWorkspace(workspace, after: window)
         }
     }
 
@@ -622,7 +656,7 @@ extension SwiftyTerm {
                           names: saved.workspaces.map(\.name), openAction: #selector(openWorkspace(_:)), manageAction: #selector(manageWorkspaces))
         if !saved.profiles.isEmpty { addProfileMenus() }
         if !saved.workspaces.isEmpty { addStartupWorkspaceMenu() }
-        for window in windows { updateSidebar(in: window) }
+        updateSidebars()
     }
 
     private func addStartupWorkspaceMenu() {
@@ -659,12 +693,17 @@ extension SwiftyTerm {
         snippetsSidebarVisible.toggle()
         defaults.set(snippetsSidebarVisible, forKey: snippetsSidebarKey)
         sidebarMenuItem?.state = snippetsSidebarVisible ? .on : .off
-        for window in windows { updateSidebar(in: window) }
+        updateSidebars()
         recordSettingsChange()
         if !snippetsSidebarVisible, let window = NSApp.keyWindow as? TerminalWindow,
            let pane = window.activePane {
             _ = window.makeFirstResponder(pane)
         }
+    }
+
+    private func updateSidebars() {
+        for window in windows { updateSidebar(in: window) }
+        if let quickWindow { updateSidebar(in: quickWindow) }
     }
 
     private func updateSidebar(in window: TerminalWindow) {
@@ -754,20 +793,20 @@ extension SwiftyTerm {
         let background = optionalColor(fields[5])
         let requestedFont = optionalColor(fields[6])
         let fontName = requestedFont.flatMap(TerminalAppearance.savedFontName)
-        var isDirectory: ObjCBool = false
+        let newProfile = ShellProfile(name: name, shell: shell, directory: directory,
+                                      fontSize: size, foreground: foreground, background: background, fontName: fontName)
         guard !name.isEmpty,
-              shell.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: shell),
-              directory.hasPrefix("/"), FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory),
-              isDirectory.boolValue,
               sizeText.isEmpty || size.map({ (8...72).contains($0) }) == true,
               validColor(foreground), validColor(background),
               requestedFont == nil || fontName != nil else {
             showMessage("Invalid profile", detail: "Check the shell path, directory, font size, and hex colors. The optional font must be a monospace font installed on your Mac or a local font file.")
             return
         }
+        if let issue = newProfile.launchIssue {
+            showMessage("Invalid profile", detail: issue)
+            return
+        }
         var draft = saved
-        let newProfile = ShellProfile(name: name, shell: shell, directory: directory,
-                                      fontSize: size, foreground: foreground, background: background, fontName: fontName)
         let existing = draft.profiles.firstIndex(where: { $0.name == name })
         if let editingIndex {
             guard canRename(name, at: editingIndex, existing: existing) else { return }
@@ -931,6 +970,7 @@ extension SwiftyTerm {
             window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.delegate = self
             window.load(.shell(profile), frame: frame)
+            updateSidebar(in: window)
             window.center()
             quickWindow = window
         }
@@ -964,6 +1004,10 @@ extension SwiftyTerm {
     @objc private func showSettingsSync() {
         if savedItemsLoadFailed {
             showMessage("iCloud Sync is unavailable", detail: "SwiftyTerm couldn’t load the saved items on this Mac.")
+            return
+        }
+        if preferencesLoadFailed {
+            showMessage("iCloud Sync is unavailable", detail: "SwiftyTerm couldn’t read the local terminal preferences. Sync is paused for this session.")
             return
         }
         let alert = NSAlert()
@@ -1006,6 +1050,7 @@ extension SwiftyTerm {
             let state = LocalSettingsSyncState(folderBookmark: bookmark, device: UUID(), observed: records)
             try storeSyncState(state)
             syncFolder = folder
+            syncStatus = "Waiting for iCloud Drive…"
             startSettingsSync()
         } catch {
             showMessage("Couldn’t enable iCloud Sync", detail: error.localizedDescription)
@@ -1030,10 +1075,20 @@ extension SwiftyTerm {
     }
 
     private func restoreSettingsSync() {
-        guard !savedItemsLoadFailed, let data = defaults.data(forKey: settingsSyncKey) else { return }
+        guard !savedItemsLoadFailed, !preferencesLoadFailed,
+              let data = defaults.data(forKey: settingsSyncKey) else { return }
         do {
-            var state = try JSONDecoder().decode(LocalSettingsSyncState.self, from: data)
-            syncState = state
+            syncState = try JSONDecoder().decode(LocalSettingsSyncState.self, from: data)
+            resolveSyncFolder()
+            startSettingsSync()
+        } catch {
+            syncStatus = error.localizedDescription
+        }
+    }
+
+    private func resolveSyncFolder() {
+        guard var state = syncState else { return }
+        do {
             var stale = false
             let folder = try URL(resolvingBookmarkData: state.folderBookmark, options: [.withoutUI], bookmarkDataIsStale: &stale)
             guard isSyncFolderInICloudDrive(folder) else {
@@ -1046,7 +1101,7 @@ extension SwiftyTerm {
             state.record(try currentSyncConfiguration.records(home: syncHome.path))
             try storeSyncState(state)
             syncFolder = folder
-            startSettingsSync()
+            syncStatus = "Waiting for iCloud Drive…"
         } catch {
             syncStatus = error.localizedDescription
         }
@@ -1059,8 +1114,7 @@ extension SwiftyTerm {
     }
 
     private func startSettingsSync() {
-        syncStatus = "Waiting for iCloud Drive…"
-        syncPoll?.cancel()
+        guard syncPoll == nil else { return }
         syncPoll = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.requestSettingsSync()
@@ -1083,8 +1137,10 @@ extension SwiftyTerm {
     private func requestSettingsSync() {
         // Saved-item dialogs hold indexes while open. Defer updates until the
         // dialog finishes so a cloud change cannot retarget the user's edit.
-        guard syncRun == nil, !savedItemsLoadFailed, let state = syncState, let folder = syncFolder,
+        guard syncRun == nil, !savedItemsLoadFailed, syncState != nil,
               NSApp.modalWindow == nil, RunLoop.main.currentMode != .eventTracking else { return }
+        if syncFolder == nil { resolveSyncFolder() }
+        guard let state = syncState, let folder = syncFolder else { return }
         let outgoing = state.pending
         let seed = state.needsSeed ? state.observed : nil
         let sync = settingsSync
@@ -1099,13 +1155,16 @@ extension SwiftyTerm {
             }
             guard let self, var current = self.syncState, current.device == state.device, !Task.isCancelled else { return }
             self.syncRun = nil
-            guard NSApp.modalWindow == nil, RunLoop.main.currentMode != .eventTracking else { return }
             do {
                 let received = try result.get()
-                var records = current.observed
                 for (key, change) in outgoing where current.pending[key] == change {
                     current.pending.removeValue(forKey: key)
                 }
+                current.needsSeed = false
+                try self.storeSyncState(current)
+                guard NSApp.modalWindow == nil, RunLoop.main.currentMode != .eventTracking else { return }
+
+                var records = current.observed
                 for (key, entry) in received where current.pending[key] == nil && SettingsSyncConfiguration.supportsRecord(key) {
                     records[key] = entry.change.data
                 }
@@ -1114,8 +1173,10 @@ extension SwiftyTerm {
                     try self.applySyncedSettings(updated)
                 }
                 current.observed = records
-                current.known = received
-                current.needsSeed = false
+                // Keep unvalidated incoming values out of the persistent cache.
+                for (key, entry) in received where current.pending[key] == nil {
+                    current.known[key] = entry
+                }
                 try self.storeSyncState(current)
                 self.syncStatus = "Last checked \(Date().formatted(date: .abbreviated, time: .shortened))."
                 if !current.pending.isEmpty { self.requestSettingsSync() }

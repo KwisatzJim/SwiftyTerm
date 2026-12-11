@@ -46,7 +46,10 @@ final class ShellPane: LocalProcessTerminalView {
     private var selectedCommandRow: Int?
     private let commandStatuses = CommandStatuses()
 
-    func observeCommandStatus() { commandStatuses.observe(in: self) }
+    func observeCommandStatus() {
+        notifyUpdateChanges = true
+        commandStatuses.observe(in: self)
+    }
     func commandStatus(for row: TerminalContentRowSnapshot) -> Int? { commandStatuses.status(for: row) }
 
     override func scrolled(source: TerminalView, position: Double) { container?.scheduleRefresh() }
@@ -237,7 +240,28 @@ final class TerminalWindow: NSWindow, LocalProcessTerminalViewDelegate {
     }
 
     var activePane: ShellPane? {
-        lastFocusedPane ?? panes.first
+        if let pane = enclosingPane(for: firstResponder) { return pane }
+        if let lastFocusedPane, containsPane(lastFocusedPane) { return lastFocusedPane }
+        return panes.first
+    }
+
+    private func containsPane(_ pane: ShellPane) -> Bool {
+        guard let terminalContent else { return false }
+        return pane.isDescendant(of: terminalContent)
+    }
+
+    private func enclosingPane(for responder: NSResponder?) -> ShellPane? {
+        var view = responder as? NSView
+        if let editor = view as? NSTextView, editor.isFieldEditor {
+            view = editor.delegate as? NSView
+        }
+        while let current = view {
+            if let container = current as? TerminalPaneView, containsPane(container.terminal) {
+                return container.terminal
+            }
+            view = current.superview
+        }
+        return nil
     }
 
     private var panes: [ShellPane] {
@@ -252,7 +276,7 @@ final class TerminalWindow: NSWindow, LocalProcessTerminalViewDelegate {
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         let accepted = super.makeFirstResponder(responder)
-        if accepted, let pane = responder as? ShellPane {
+        if accepted, let pane = enclosingPane(for: firstResponder) ?? enclosingPane(for: responder) {
             lastFocusedPane = pane
             updateTitle()
         }

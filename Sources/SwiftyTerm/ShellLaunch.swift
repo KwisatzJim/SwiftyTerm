@@ -23,7 +23,7 @@ struct ShellLaunch {
             switch URL(fileURLWithPath: executable).lastPathComponent {
             case "zsh":
                 if let wrappers = Self.zshDirectory(from: hooks) {
-                    env["SWIFTYTERM_USER_ZDOTDIR"] = inherited["ZDOTDIR"] ?? FileManager.default.homeDirectoryForCurrentUser.path
+                    env["SWIFTYTERM_USER_ZDOTDIR"] = inherited["ZDOTDIR"]
                     env["SWIFTYTERM_HOOKS"] = wrappers.path
                     env["ZDOTDIR"] = wrappers.path
                 }

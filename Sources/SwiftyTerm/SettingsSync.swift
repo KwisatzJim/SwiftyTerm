@@ -4,6 +4,7 @@ import Foundation
 // individual edits and removals without replacing another Mac's entire setup.
 struct SettingsSyncChange: Codable, Equatable, Sendable {
     var data: Data?
+    var editID: UUID?
 }
 
 struct SettingsSyncEntry: Codable, Sendable {
@@ -22,7 +23,7 @@ struct LocalSettingsSyncState: Codable {
 
     mutating func record(_ values: [String: Data]) {
         for key in Set(observed.keys).union(values.keys) where observed[key] != values[key] {
-            pending[key] = SettingsSyncChange(data: values[key])
+            pending[key] = SettingsSyncChange(data: values[key], editID: UUID())
         }
         observed = values
     }
@@ -148,7 +149,16 @@ actor SettingsSync {
         var local = existing
         let current = merged(remote + [local], starting: known)
         var updates = (seed ?? [:]).filter { current[$0.key] == nil }.mapValues { SettingsSyncChange(data: $0) }
-        updates.merge(changes) { _, pending in pending }
+        for (key, pending) in changes {
+            // Legacy queued edits lack an ID. Treat a matching value as a
+            // retry only if its device-file revision is newer than the cache.
+            if let written = existing.entries[key], written.change == pending,
+               pending.editID != nil || written.revision > (known[key]?.revision ?? 0) {
+                // This edit reached the device file before its local acknowledgement.
+                continue
+            }
+            updates[key] = pending
+        }
         if !updates.isEmpty {
             let revision = current.values.map(\.revision).max() ?? 0
             guard revision < Int.max else { throw SettingsSyncError.revisionExhausted }

@@ -1,4 +1,3 @@
-export ZDOTDIR="${SWIFTYTERM_USER_ZDOTDIR:-$HOME}"
-[[ -r "$ZDOTDIR/.zprofile" ]] && source "$ZDOTDIR/.zprofile"
-export SWIFTYTERM_USER_ZDOTDIR="${ZDOTDIR:-$HOME}"
-export ZDOTDIR="$SWIFTYTERM_HOOKS"
+_swiftyterm_restore_zdotdir
+[[ -r "${ZDOTDIR-$HOME}/.zprofile" ]] && source "${ZDOTDIR-$HOME}/.zprofile"
+_swiftyterm_next_startup_file
